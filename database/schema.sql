@@ -1,0 +1,8 @@
+-- ⚠️  WARNING: DO NOT USE THIS FILE FOR DEPLOYMENT
+-- This schema is INCOMPLETE and is missing critical columns:
+--   - users.password, users.role, users.is_disabled, users.receive_global_alerts
+--   - stocks.price, stocks.change_percent, stocks.is_volatile
+--   - suspicious_users table has wrong column structure
+--   - global_alerts table is missing entirely
+--
+-- USE database/complete_setup.sql INSTEAD — it is the correct, complete schema.

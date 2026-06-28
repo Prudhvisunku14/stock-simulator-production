@@ -1,0 +1,44 @@
+# render.yaml
+# Place this file in the ROOT of your repository.
+# Render reads this to auto-configure both services.
+#
+# Usage: Render Dashboard → New → Blueprint → select your repo
+# Render will create both the backend and ML service automatically.
+
+services:
+  # ── Backend (Node.js + Express + Socket.io) ──────────────────────────────
+  - type: web
+    name: stock-simulator-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false          # Paste your Supabase connection string
+      - key: JWT_SECRET
+        generateValue: true  # Render auto-generates a secure random value
+      - key: ML_API_URL
+        sync: false          # Set after ML service is deployed: https://your-ml.onrender.com/predict
+      - key: FRONTEND_URL
+        sync: false          # Set after Vercel deploy: https://your-app.vercel.app
+      - key: EMAIL_USER
+        sync: false          # Optional
+      - key: EMAIL_PASS
+        sync: false          # Optional
+      - key: EMAIL_SERVICE
+        value: gmail
+
+  # ── ML Service (Python FastAPI) ──────────────────────────────────────────
+  - type: web
+    name: stock-simulator-ml
+    runtime: python
+    rootDir: ml-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    plan: free
+    # ML service is stateless — no env vars needed
+    envVars: []

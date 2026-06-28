@@ -1,0 +1,2 @@
+-- ⚠️  DEPRECATED: This migration is now merged into database/complete_setup.sql
+-- Run database/complete_setup.sql instead — it contains everything.
