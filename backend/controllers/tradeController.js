@@ -26,19 +26,22 @@ const placeTrade = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Quantity must be positive' });
     }
 
-    // Get latest price from market_data
+    // Get latest LIVE price from stocks table.
+    // NOTE: market_data (OHLC candles) is only populated on-demand when a user
+    // opens a stock's chart on the Analysis page (getYahooMarketData). It is
+    // NOT guaranteed to have a row for every symbol, so trades must never
+    // depend on it. stocks.price is updated every 5s by volatilityService and
+    // is always present for every active symbol — use it as the source of truth.
     const priceResult = await query(
-      `SELECT close_price FROM market_data
-       WHERE stock_symbol = $1
-       ORDER BY time DESC LIMIT 1`,
+      `SELECT price FROM stocks WHERE symbol = $1 AND is_active = true`,
       [stock_symbol.toUpperCase()]
     );
 
-    if (priceResult.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'No market data found for this stock' });
+    if (priceResult.rows.length === 0 || priceResult.rows[0].price === null) {
+      return res.status(404).json({ success: false, message: `No active listing/price found for ${stock_symbol}` });
     }
 
-    const entry_price = parseFloat(priceResult.rows[0].close_price);
+    const entry_price = parseFloat(priceResult.rows[0].price);
     const total_cost  = entry_price * quantity;
 
     // Check user has enough balance (for BUY)
@@ -127,14 +130,13 @@ const closeTrade = async (req, res) => {
 
     const trade = tradeResult.rows[0];
 
-    // Get current price (exit price)
+    // Get current LIVE price (exit price) from stocks table — see note in placeTrade().
     const priceResult = await query(
-      `SELECT close_price FROM market_data
-       WHERE stock_symbol = $1 ORDER BY time DESC LIMIT 1`,
+      `SELECT price FROM stocks WHERE symbol = $1`,
       [trade.stock_symbol]
     );
 
-    const exit_price = parseFloat(priceResult.rows[0]?.close_price || trade.entry_price);
+    const exit_price = parseFloat(priceResult.rows[0]?.price ?? trade.entry_price);
     const entry_price = parseFloat(trade.entry_price);
     const quantity    = trade.quantity;
 
@@ -197,18 +199,16 @@ const getPortfolio = async (req, res) => {
     const userResult = await query('SELECT balance, name, mobile_number FROM users WHERE id = $1', [user_id]);
     const user = userResult.rows[0];
 
-    // Get open trades
+    // Get open trades — use live stocks.price for current price/unrealized P&L
+    // (see note in placeTrade() re: market_data not being reliably populated).
     const openTrades = await query(
-      `SELECT t.*, md.close_price as current_price,
+      `SELECT t.*, s.price as current_price,
         CASE 
-          WHEN t.trade_type = 'BUY' THEN (md.close_price - t.entry_price) * t.quantity
-          ELSE (t.entry_price - md.close_price) * t.quantity
+          WHEN t.trade_type = 'BUY' THEN (s.price - t.entry_price) * t.quantity
+          ELSE (t.entry_price - s.price) * t.quantity
         END as unrealized_pnl
        FROM trades t
-       LEFT JOIN LATERAL (
-         SELECT close_price FROM market_data
-         WHERE stock_symbol = t.stock_symbol ORDER BY time DESC LIMIT 1
-       ) md ON true
+       LEFT JOIN stocks s ON s.symbol = t.stock_symbol
        WHERE t.user_id = $1 AND t.status = 'OPEN'
        ORDER BY t.placed_at DESC`,
       [user_id]
