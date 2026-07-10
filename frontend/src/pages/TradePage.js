@@ -36,7 +36,7 @@ const TradePage = ({ user }) => {
 
   useEffect(() => {
     if (form.stock_symbol) fetchPrice();
-  }, [form.stock_symbol]);
+  }, [form.stock_symbol, availableStocks]);
 
   useEffect(() => {
     const fetchStocks = async () => {
@@ -54,15 +54,26 @@ const TradePage = ({ user }) => {
 
   const fetchPrice = async () => {
     try {
-      const res = await stocksAPI.getMarketData(form.stock_symbol, '1d', 1);
-      const data = res.data.data;
-      if (data && data.length > 0) {
-        setPrice(parseFloat(data[data.length-1].close_price || data[data.length-1].close));
-      } else {
-        setPrice(null);
+      const symbol = form.stock_symbol.toUpperCase();
+
+      // Prefer the already-loaded live stocks list — this is the SAME source
+      // (stocks.price, updated every 5s) that the backend uses to execute the
+      // trade, so the price shown here always matches what gets charged.
+      // NOTE: market_data (OHLC candles, previously used here) is only
+      // populated on-demand from the Analysis page and is not reliable for
+      // every symbol — do not use it for trade pricing.
+      const cached = availableStocks.find(s => s.symbol === symbol);
+      if (cached && cached.price != null) {
+        setPrice(parseFloat(cached.price));
+        return;
       }
-    } catch { 
-        setPrice(null); 
+
+      // Fallback in case availableStocks hasn't loaded yet (e.g. deep link to /trade/:symbol)
+      const res = await stocksAPI.getAll(symbol);
+      const found = res.data?.data?.find(s => s.symbol === symbol);
+      setPrice(found && found.price != null ? parseFloat(found.price) : null);
+    } catch {
+        setPrice(null);
     }
   };
 
@@ -99,6 +110,10 @@ const TradePage = ({ user }) => {
         });
         setShowPopup(true);
         setForm(prev => ({ ...prev, quantity: 1, stop_loss: '', target_price: '' }));
+      } else {
+        // Defensive guard: never fail silently even if the backend ever
+        // responds 2xx with success:false.
+        setError(res.data.message || 'Trade could not be placed.');
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Transaction failed. Please check your balance.');
